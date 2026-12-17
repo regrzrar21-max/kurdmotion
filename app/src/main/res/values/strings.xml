@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">KurdiMotion</string>
     <string name="studio_brand_subtitle">ستۆدیۆی ئەنیمەیشنی 2D</string>
-    <string name="studio_header_badge">سێل ستۆدیۆ</string>
+    <string name="studio_badge_gemini_ready">Gemini ئامادەیە</string>
+    <string name="studio_badge_local_mode">دۆخی خۆجێیی</string>
     <string name="action_reset_studio">سڕینەوە و دەستپێکردنەوە</string>
     <string name="action_dismiss_banner">داخستنی ئاگادارکردنەوە</string>
     <string name="action_retry">دووبارە هەوڵدانەوە</string>
@@ -96,6 +97,7 @@
     <string name="action_open_playback">بینینی پلانەکە (%1$d دیمەن)</string>
     <string name="status_preparing_frame">ئامادەکردنی فریمی دەستپێک…</string>
     <string name="status_calling_gemini">Gemini خەریکی داڕشتنی پلانی دیمەن و پرۆمپتەکانی Veo ـیە…</string>
+    <string name="status_generating_local">داڕشتنی پلانی خۆجێیی (بێ کلیلی Gemini)…</string>
     <string name="status_parsing_plan">ڕێکخستنی کات و تێپەڕبوونی دیمەنەکان…</string>
 
     <!-- Status & Error Banners -->
@@ -105,19 +107,23 @@
     <string name="banner_frame_removed">فریمی دەستپێک لابرا. دەتوانیت تەنها بە دەق پلان دروست بکەیت.</string>
     <string name="banner_frame_decode_failed">نەتوانرا وێنەکە بخوێنرێتەوە. تکایە وێنەیەکی تر هەڵبژێرە.</string>
     <string name="banner_plan_generated">پلانی %1$d دیمەنی بۆ %2$d چرکە بە سەرکەوتوویی دروست کرا!</string>
+    <string name="banner_plan_generated_local">پلانی %1$d دیمەنی (%2$d چرکە) بە شێوەی خۆجێیی دروست کرا چونکە GEMINI_API_KEY دانەنراوە. بۆ دەرئەنجامی Gemini، کلیلەکە لە بەشی Secrets ـی AI Studio زیاد بکە.</string>
     <string name="banner_plan_cancelled">دروستکردنی پلانەکە هەڵوەشێنرایەوە.</string>
     <string name="banner_prompt_enhanced">پرۆمپتە کوردییەکەت بە سەرکەوتوویی دەوڵەمەند کرا.</string>
+    <string name="banner_prompt_enhanced_local">پرۆمپتەکە بە شێوەی خۆجێیی دەوڵەمەند کرا (بێ کلیلی GEMINI_API_KEY).</string>
     <string name="banner_scene_regenerated">دیمەنی %1$d بە سەرکەوتوویی نوێ کرایەوە.</string>
+    <string name="banner_scene_regenerated_local">دیمەنی %1$d بە گۆشەیەکی خۆجێیی نوێ کرایەوە (بێ کلیلی GEMINI_API_KEY).</string>
     <string name="banner_copied_prompt">پرۆمپتی دیمەنی %1$d کۆپی کرا.</string>
     <string name="banner_copied_all">هەموو پرۆمپتەکانی Veo کۆپی کران.</string>
     <string name="banner_copied_json">پاکێجی JSON ـی Veo کۆپی کرا.</string>
     <string name="banner_studio_reset">ستۆدیۆ پاک کرایەوە و ئامادەیە بۆ پڕۆژەی نوێ.</string>
     <string name="banner_error_timeout">کاتەکە تەواو بوو پێش وەڵامی مۆدێلەکە. تکایە دڵنیابە لە ئینتەرنێت و دووبارە هەوڵ بدەوە.</string>
     <string name="banner_error_empty">مۆدێلەکە وەڵامێکی بەتاڵی ناردەوە. تکایە دووبارە هەوڵ بدەوە.</string>
+    <string name="banner_error_network">پەیوەندی ئینتەرنێت یان سێرڤەری Gemini بەردەست نییە. تکایە پەیوەندییەکەت بپشکنە.</string>
     <string name="banner_error_generic">هەڵەیەک لە کاتی پەیوەندیکردن بە Gemini ڕوویدا: %1$s</string>
     <string name="banner_error_scene_regen">نوێکردنەوەی دیمەنی %1$d سەرکەوتوو نەبوو: %2$s</string>
     <string name="banner_error_enhance">باشترکردنی پرۆمپت سەرکەوتوو نەبوو: %1$s</string>
-    <string name="banner_error_app_check">پشتڕاستکردنەوەی Firebase App Check یان مۆڵەت سەرکەوتوو نەبوو (%1$s).</string>
+    <string name="banner_error_api_key">کلیلی GEMINI_API_KEY نادروستە یان مۆڵەتی نییە (HTTP %1$d). تکایە لە بەشی Secrets ـی AI Studio پشکنینی بکە.</string>
 
     <!-- Playback & Scene Plan Tab -->
     <string name="playback_empty_title">هێشتا پلانی دیمەن دروست نەکراوە</string>
@@ -141,6 +147,8 @@
     <string name="overview_continuity_label">بەردەوامی بینراو</string>
     <string name="overview_palette_label">پالێتی ڕەنگ</string>
     <string name="overview_planned_by">داڕێژراوە بە %1$s</string>
+    <string name="overview_planned_locally">داڕێژراوە بە شێوەی خۆجێیی (بێ کلیل)</string>
+    <string name="overview_fallback_badge">نموونەی خۆجێیی</string>
     <string name="overview_veo_note">Gemini پلانی دیمەن و پرۆمپتە ئامادەکانی Veo دروست دەکات. بۆ ڕێندەرکردنی ڤیدیۆی MP4 ـی کۆتایی لەسەر مۆدێلی %1$s، پاکێجی JSON یان پرۆمپتەکان کۆپی بکە یان هاوبەشی بکە بۆ سێرڤەری Vertex AI یان Veo.</string>
 
     <string name="action_copy_all">کۆپی هەمووی</string>

@@ -6,20 +6,17 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.util.Base64
 import android.util.Log
-import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
+import com.example.BuildConfig
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -27,42 +24,62 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 
-private const val REPO_TAG = "ScenePlanRepo"
+private const val REPO_TAG = "GeminiSceneRepo"
+private const val GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
 private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val PRIMARY_THINKING_LEVEL = "LOW"
+private const val FALLBACK_THINKING_LEVEL = "MINIMAL"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val MAX_INLINE_IMAGE_DIM = 1024
+private const val JPEG_QUALITY = 85
 
-private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
-private val TRANSIENT_PHRASES = listOf(
-    "unavailable",
-    "overloaded",
-    "high demand",
-    "resource exhausted",
-    "resource_exhausted",
-    "quota",
-    "rate limit",
-    "too many requests",
-    "deadline exceeded"
-)
-
+private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+private val TRANSIENT_HTTP_CODES = setOf(429, 500, 503, 504)
 private val DEFAULT_PALETTE = listOf("#0C0F1A", "#F7B733", "#36D6C3", "#FF6B5B", "#2A3554")
+
+private const val DIRECTOR_SYSTEM_PROMPT =
+    "You are a senior 2D cel-animation director and Veo prompt supervisor at KurdiMotion 2D Studio. " +
+        "Write every field ending with 'Ku' in fluent, natural, grammatical Central Kurdish (Sorani) using standard Kurdish Arabic script (ک، گ، چ، پ، ژ، ڤ، ڕ، ڵ، ێ، ۆ، ە). " +
+        "Write every 'veoPrompt', 'negativePrompt', 'cameraMove', and 'transition' field in crisp, production-ready English strictly adhering to true 2D animation aesthetics (never 3D CGI or photorealism unless requested)."
 
 class EmptyAiResponseException : Exception("Model returned an empty response.")
 
+class GeminiHttpException(
+    val statusCode: Int,
+    override val message: String
+) : Exception(message)
+
 data class GenerationOutcome<T>(
     val value: T,
-    val usedModelName: String
+    val usedModelName: String,
+    val isFallback: Boolean
 )
 
+enum class GenerationStage {
+    PREPARING_FRAME,
+    CALLING_GEMINI,
+    GENERATING_LOCAL,
+    PARSING_PLAN
+}
+
 interface ScenePlanRepository {
+    val hasApiKey: Boolean
+
     suspend fun generateScenePlan(
         promptKu: String,
         style: AnimationStyle,
@@ -76,118 +93,39 @@ interface ScenePlanRepository {
     suspend fun regenerateSingleScene(
         plan: ScenePlan,
         sceneIndex: Int
-    ): SceneShot
+    ): GenerationOutcome<SceneShot>
 
     suspend fun enhanceKurdishPrompt(
         rawPromptKu: String,
         style: AnimationStyle
-    ): String
+    ): GenerationOutcome<String>
 
     suspend fun readImageResolution(uri: Uri): String?
 }
 
-enum class GenerationStage {
-    PREPARING_FRAME,
-    CALLING_GEMINI,
-    PARSING_PLAN
-}
-
-class FirebaseScenePlanRepository(
-    context: Context
+/**
+ * Calls the Gemini REST API (v1beta generateContent) directly using BuildConfig.GEMINI_API_KEY
+ * via the x-goog-api-key header, with no Firebase dependency. When no API key is configured,
+ * delegates cleanly to LocalFallbackScenePlanGenerator.
+ */
+class GeminiRestScenePlanRepository(
+    context: Context,
+    private val apiKeyProvider: () -> String = { BuildConfig.GEMINI_API_KEY }
 ) : ScenePlanRepository {
 
     private val appContext = context.applicationContext
+    private val fallbackVariantCounter = AtomicInteger(1)
 
-    private val motionDirectionSchema = Schema.enumeration(
-        values = MotionDirection.entries.map { it.name },
-        description = "Dominant camera motion direction for 2D animatic preview."
-    )
-
-    private val shotSchema = Schema.obj(
-        properties = mapOf(
-            "durationSec" to Schema.integer(description = "Shot length in seconds, typically 4 to 8."),
-            "titleKu" to Schema.string(description = "Short shot title in natural Central Kurdish (Sorani, Arabic script)."),
-            "actionKu" to Schema.string(description = "Concise 1-2 sentence Central Kurdish (Sorani) description of the 2D character/environment motion."),
-            "cameraMove" to Schema.string(description = "Short English camera move term, e.g. Slow push-in, Parallax pan right."),
-            "cameraMoveKu" to Schema.string(description = "Short Central Kurdish (Sorani) translation of the camera move."),
-            "transition" to Schema.string(description = "Short English transition to next shot, e.g. Match cut, Cross dissolve, Cut on action, Fade out."),
-            "moodKu" to Schema.string(description = "Short Central Kurdish (Sorani) phrase for lighting and mood."),
-            "soundCueKu" to Schema.string(description = "Short Central Kurdish (Sorani) ambient sound or SFX cue."),
-            "veoPrompt" to Schema.string(description = "Detailed English video-generation prompt optimized for the requested Veo 3.1 model, aspect ratio, and 2D animation style."),
-            "negativePrompt" to Schema.string(description = "Concise comma-separated English negative prompt avoiding 3D CGI drift, photorealism, flicker, and watermarks."),
-            "motionDirection" to motionDirectionSchema
-        )
-    )
-
-    private val scenePlanSchema = Schema.obj(
-        properties = mapOf(
-            "titleKu" to Schema.string(description = "Evocative project title in Central Kurdish (Sorani)."),
-            "summaryKu" to Schema.string(description = "Concise 2-sentence director summary in Central Kurdish (Sorani)."),
-            "continuityNoteKu" to Schema.string(description = "Short Central Kurdish (Sorani) note on character, outfit, lighting, and color continuity across shots."),
-            "paletteHex" to Schema.array(
-                items = Schema.string(description = "6-digit hex color like #F7B733"),
-                description = "Exactly 5 cohesive hex colors describing the 2D animation palette."
-            ),
-            "shots" to Schema.array(
-                items = shotSchema,
-                description = "Ordered sequential shots covering the entire requested duration."
-            )
-        )
-    )
-
-    private val enhancedPromptSchema = Schema.obj(
-        properties = mapOf(
-            "enhancedPromptKu" to Schema.string(description = "Vivid, camera-aware 2-3 sentence 2D animation motion prompt in natural Central Kurdish (Sorani, Arabic script).")
-        )
-    )
-
-    private val directorSystemInstruction = content {
-        text(
-            "You are a senior 2D cel-animation director and Veo prompt supervisor at KurdiMotion 2D Studio. " +
-                "You write all fields ending with 'Ku' in fluent, natural, grammatical Central Kurdish (Sorani) using standard Kurdish Arabic script (ک، گ، چ، پ، ژ، ڤ، ڕ، ڵ، ێ، ۆ، ە). " +
-                "You write all 'veoPrompt', 'negativePrompt', 'cameraMove', and 'transition' fields in crisp, production-ready English strictly adhering to true 2D animation aesthetics (never 3D CGI or photorealism unless requested)."
-        )
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(40, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
     }
 
-    private fun buildModel(
-        modelName: String,
-        level: ThinkingLevel,
-        schema: Schema,
-        maxTokens: Int
-    ): GenerativeModel = Firebase.ai.generativeModel(
-        modelName = modelName,
-        generationConfig = generationConfig {
-            responseMimeType = "application/json"
-            responseSchema = schema
-            maxOutputTokens = maxTokens
-            thinkingConfig = thinkingConfig {
-                thinkingLevel = level
-            }
-        },
-        systemInstruction = directorSystemInstruction
-    )
-
-    // Lazy initialization ensures configureAppCheck() always runs before Firebase.ai is touched.
-    private val primaryPlanModel by lazy {
-        buildModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, scenePlanSchema, 8192)
-    }
-    private val fallbackPlanModel by lazy {
-        buildModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, scenePlanSchema, 8192)
-    }
-
-    private val primaryShotModel by lazy {
-        buildModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, shotSchema, 4096)
-    }
-    private val fallbackShotModel by lazy {
-        buildModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, shotSchema, 4096)
-    }
-
-    private val primaryEnhanceModel by lazy {
-        buildModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, enhancedPromptSchema, 2048)
-    }
-    private val fallbackEnhanceModel by lazy {
-        buildModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, enhancedPromptSchema, 2048)
-    }
+    override val hasApiKey: Boolean
+        get() = isUsableGeminiApiKey(apiKeyProvider())
 
     override suspend fun generateScenePlan(
         promptKu: String,
@@ -198,9 +136,22 @@ class FirebaseScenePlanRepository(
         startingFrameUri: Uri?,
         onStageChanged: (GenerationStage) -> Unit
     ): ScenePlan {
-        val frameBitmap: Bitmap? = if (startingFrameUri != null) {
+        val apiKey = apiKeyProvider().trim()
+        if (!isUsableGeminiApiKey(apiKey)) {
+            onStageChanged(GenerationStage.GENERATING_LOCAL)
+            return LocalFallbackScenePlanGenerator.generatePlan(
+                promptKu = promptKu,
+                style = style,
+                duration = duration,
+                aspectRatio = aspectRatio,
+                veoModel = veoModel,
+                hasStartingFrame = startingFrameUri != null
+            )
+        }
+
+        val frameBase64: String? = if (startingFrameUri != null) {
             onStageChanged(GenerationStage.PREPARING_FRAME)
-            decodeScaledBitmap(startingFrameUri)
+            encodeFrameAsJpegBase64(startingFrameUri)
         } else {
             null
         }
@@ -215,7 +166,7 @@ class FirebaseScenePlanRepository(
             appendLine("Aspect ratio: ${aspectRatio.label}")
             appendLine("Target Veo model ID: ${veoModel.modelId}")
             appendLine("Model-specific prompt rule: ${veoModel.promptGuidance}")
-            if (frameBitmap != null) {
+            if (frameBase64 != null) {
                 appendLine(
                     "A starting 2D frame image is attached. Anchor Shot 1 directly to the exact subject, pose, costume, line style, color palette, and setting visible in this starting frame, and keep strict visual continuity across all subsequent shots. Reflect the attached frame's real palette in paletteHex."
                 )
@@ -227,17 +178,23 @@ class FirebaseScenePlanRepository(
             appendLine("Include composition framing cues suitable for ${aspectRatio.label} and ensure shot durations sum to ${duration.seconds} seconds.")
         }
 
-        val inputContent: Content = content {
-            if (frameBitmap != null) {
-                image(frameBitmap)
+        val parts = JSONArray().apply {
+            if (frameBase64 != null) {
+                put(JSONObject().apply {
+                    put("inlineData", JSONObject().apply {
+                        put("mimeType", "image/jpeg")
+                        put("data", frameBase64)
+                    })
+                })
             }
-            text(requestText)
+            put(JSONObject().put("text", requestText))
         }
 
-        val outcome = streamJsonWithFallback(
-            primary = primaryPlanModel,
-            fallback = fallbackPlanModel,
-            input = inputContent
+        val outcome = requestStructuredJsonWithFallback(
+            apiKey = apiKey,
+            parts = parts,
+            responseSchema = buildScenePlanSchema(),
+            maxOutputTokens = 8192
         )
 
         onStageChanged(GenerationStage.PARSING_PLAN)
@@ -248,7 +205,7 @@ class FirebaseScenePlanRepository(
             aspectRatio = aspectRatio,
             veoModel = veoModel,
             sourcePromptKu = promptKu.trim(),
-            hasStartingFrame = frameBitmap != null,
+            hasStartingFrame = frameBase64 != null,
             usedAiModel = outcome.usedModelName
         )
     }
@@ -256,7 +213,17 @@ class FirebaseScenePlanRepository(
     override suspend fun regenerateSingleScene(
         plan: ScenePlan,
         sceneIndex: Int
-    ): SceneShot {
+    ): GenerationOutcome<SceneShot> {
+        val apiKey = apiKeyProvider().trim()
+        if (!isUsableGeminiApiKey(apiKey)) {
+            val shot = LocalFallbackScenePlanGenerator.regenerateShot(
+                plan = plan,
+                sceneIndex = sceneIndex,
+                variantCounter = fallbackVariantCounter.getAndIncrement()
+            )
+            return GenerationOutcome(shot, "Local Fallback", isFallback = true)
+        }
+
         val current = plan.shots[sceneIndex]
         val previous = plan.shots.getOrNull(sceneIndex - 1)
         val next = plan.shots.getOrNull(sceneIndex + 1)
@@ -280,20 +247,34 @@ class FirebaseScenePlanRepository(
             }
         }
 
-        val outcome = streamJsonWithFallback(
-            primary = primaryShotModel,
-            fallback = fallbackShotModel,
-            input = content { text(requestText) }
+        val parts = JSONArray().put(JSONObject().put("text", requestText))
+        val outcome = requestStructuredJsonWithFallback(
+            apiKey = apiKey,
+            parts = parts,
+            responseSchema = buildShotSchema(),
+            maxOutputTokens = 4096
         )
 
         val obj = JSONObject(outcome.value)
-        return parseShot(obj, sceneNumber = current.sceneNumber, startSec = current.startSec, endSec = current.endSec)
+        val parsed = parseShot(
+            obj = obj,
+            sceneNumber = current.sceneNumber,
+            startSec = current.startSec,
+            endSec = current.endSec
+        )
+        return GenerationOutcome(parsed, outcome.usedModelName, isFallback = false)
     }
 
     override suspend fun enhanceKurdishPrompt(
         rawPromptKu: String,
         style: AnimationStyle
-    ): String {
+    ): GenerationOutcome<String> {
+        val apiKey = apiKeyProvider().trim()
+        if (!isUsableGeminiApiKey(apiKey)) {
+            val improved = LocalFallbackScenePlanGenerator.enhancePrompt(rawPromptKu, style)
+            return GenerationOutcome(improved, "Local Fallback", isFallback = true)
+        }
+
         val requestText = buildString {
             appendLine("Expand and refine this short Central Kurdish (Sorani) 2D animation idea into a vivid, kinetic 2-3 sentence prompt in fluent Central Kurdish (Sorani).")
             appendLine("Preserve the user's original intent and cultural setting, adding clear subject action, secondary environmental movement (wind, light, particles), mood, and a subtle camera move.")
@@ -301,17 +282,19 @@ class FirebaseScenePlanRepository(
             appendLine("Original idea: ${rawPromptKu.trim()}")
         }
 
-        val outcome = streamJsonWithFallback(
-            primary = primaryEnhanceModel,
-            fallback = fallbackEnhanceModel,
-            input = content { text(requestText) }
+        val parts = JSONArray().put(JSONObject().put("text", requestText))
+        val outcome = requestStructuredJsonWithFallback(
+            apiKey = apiKey,
+            parts = parts,
+            responseSchema = buildEnhanceSchema(),
+            maxOutputTokens = 2048
         )
 
         val enhanced = JSONObject(outcome.value).optString("enhancedPromptKu", "").trim()
         if (enhanced.isBlank()) {
             throw EmptyAiResponseException()
         }
-        return enhanced
+        return GenerationOutcome(enhanced, outcome.usedModelName, isFallback = false)
     }
 
     override suspend fun readImageResolution(uri: Uri): String? = withContext(Dispatchers.IO) {
@@ -331,8 +314,167 @@ class FirebaseScenePlanRepository(
         }
     }
 
-    private suspend fun decodeScaledBitmap(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+    private suspend fun requestStructuredJsonWithFallback(
+        apiKey: String,
+        parts: JSONArray,
+        responseSchema: JSONObject,
+        maxOutputTokens: Int
+    ): GenerationOutcome<String> {
         try {
+            val text = withTimeout(PRIMARY_TIMEOUT_MS) {
+                executeGenerateContent(
+                    apiKey = apiKey,
+                    modelName = PRIMARY_MODEL_NAME,
+                    thinkingLevel = PRIMARY_THINKING_LEVEL,
+                    parts = parts,
+                    responseSchema = responseSchema,
+                    maxOutputTokens = maxOutputTokens
+                )
+            }
+            return GenerationOutcome(text, PRIMARY_MODEL_NAME, isFallback = false)
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(REPO_TAG, "Primary model $PRIMARY_MODEL_NAME timed out; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientError(e)) throw e
+            Log.w(REPO_TAG, "Primary model $PRIMARY_MODEL_NAME hit transient error; falling back", e)
+        }
+
+        val fallbackText = withTimeout(FALLBACK_TIMEOUT_MS) {
+            executeGenerateContent(
+                apiKey = apiKey,
+                modelName = FALLBACK_MODEL_NAME,
+                thinkingLevel = FALLBACK_THINKING_LEVEL,
+                parts = parts,
+                responseSchema = responseSchema,
+                maxOutputTokens = maxOutputTokens
+            )
+        }
+        return GenerationOutcome(fallbackText, FALLBACK_MODEL_NAME, isFallback = false)
+    }
+
+    private suspend fun executeGenerateContent(
+        apiKey: String,
+        modelName: String,
+        thinkingLevel: String,
+        parts: JSONArray,
+        responseSchema: JSONObject,
+        maxOutputTokens: Int
+    ): String {
+        val payload = JSONObject().apply {
+            put("systemInstruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", DIRECTOR_SYSTEM_PROMPT)))
+            })
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("parts", parts)
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("responseMimeType", "application/json")
+                put("responseSchema", responseSchema)
+                put("maxOutputTokens", maxOutputTokens)
+                put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
+            })
+        }
+
+        val request = Request.Builder()
+            .url("$GEMINI_API_BASE/$modelName:generateContent")
+            .header("x-goog-api-key", apiKey)
+            .header("Content-Type", "application/json; charset=utf-8")
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        val rawBody = executeCall(request)
+        return extractResponseJsonText(rawBody)
+    }
+
+    private suspend fun executeCall(request: Request): String = withContext(Dispatchers.IO) {
+        suspendCancellableCoroutine { continuation ->
+            val call = httpClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { res ->
+                        val bodyString = try {
+                            res.body?.string().orEmpty()
+                        } catch (e: IOException) {
+                            if (continuation.isActive) continuation.resumeWithException(e)
+                            return
+                        }
+                        if (!res.isSuccessful) {
+                            val detail = parseGeminiErrorMessage(bodyString, res.code)
+                            if (continuation.isActive) {
+                                continuation.resumeWithException(GeminiHttpException(res.code, detail))
+                            }
+                            return
+                        }
+                        if (continuation.isActive) {
+                            continuation.resume(bodyString)
+                        }
+                    }
+                }
+            })
+        }
+    }
+
+    private fun extractResponseJsonText(rawBody: String): String {
+        val root = JSONObject(rawBody)
+        val candidates = root.optJSONArray("candidates") ?: throw EmptyAiResponseException()
+        if (candidates.length() == 0) throw EmptyAiResponseException()
+        val first = candidates.getJSONObject(0)
+        val contentObj = first.optJSONObject("content") ?: throw EmptyAiResponseException()
+        val parts = contentObj.optJSONArray("parts") ?: throw EmptyAiResponseException()
+
+        val buffer = StringBuilder()
+        for (i in 0 until parts.length()) {
+            val part = parts.optJSONObject(i) ?: continue
+            if (part.optBoolean("thought", false)) continue
+            val text = part.optString("text", "")
+            if (text.isNotEmpty()) buffer.append(text)
+        }
+        val result = buffer.toString().trim()
+        if (result.isBlank()) throw EmptyAiResponseException()
+        return result
+    }
+
+    private fun parseGeminiErrorMessage(bodyString: String, code: Int): String {
+        return try {
+            val err = JSONObject(bodyString).optJSONObject("error")
+            val msg = err?.optString("message", "").orEmpty().trim()
+            if (msg.isNotBlank()) "HTTP $code: $msg" else "HTTP $code"
+        } catch (_: Exception) {
+            "HTTP $code"
+        }
+    }
+
+    private fun isTransientError(e: Exception): Boolean {
+        if (e is SocketTimeoutException) return true
+        if (e is GeminiHttpException) return e.statusCode in TRANSIENT_HTTP_CODES
+        return false
+    }
+
+    private suspend fun encodeFrameAsJpegBase64(uri: Uri): String? = withContext(Dispatchers.IO) {
+        val bitmap = decodeScaledBitmap(uri) ?: return@withContext null
+        try {
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            Log.e(REPO_TAG, "Failed to JPEG-encode frame bitmap", e)
+            null
+        }
+    }
+
+    private fun decodeScaledBitmap(uri: Uri): Bitmap? {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val source = ImageDecoder.createSource(appContext.contentResolver, uri)
                 ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -372,57 +514,76 @@ class FirebaseScenePlanRepository(
         }
     }
 
-    private suspend fun streamJsonWithFallback(
-        primary: GenerativeModel,
-        fallback: GenerativeModel,
-        input: Content
-    ): GenerationOutcome<String> {
-        suspend fun execute(model: GenerativeModel, modelName: String): GenerationOutcome<String> {
-            val buffer = StringBuilder()
-            model.generateContentStream(input).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                }
-            }
-            val result = buffer.toString().trim()
-            if (result.isBlank()) {
-                throw EmptyAiResponseException()
-            }
-            return GenerationOutcome(result, modelName)
+    private fun buildShotSchema(): JSONObject {
+        val props = JSONObject().apply {
+            put("durationSec", schemaField("INTEGER", "Shot length in seconds, typically 4 to 8."))
+            put("titleKu", schemaField("STRING", "Short shot title in natural Central Kurdish (Sorani, Arabic script)."))
+            put("actionKu", schemaField("STRING", "Concise 1-2 sentence Central Kurdish (Sorani) description of the 2D motion."))
+            put("cameraMove", schemaField("STRING", "Short English camera move term, e.g. Slow push-in."))
+            put("cameraMoveKu", schemaField("STRING", "Short Central Kurdish (Sorani) translation of the camera move."))
+            put("transition", schemaField("STRING", "Short English transition, e.g. Match cut, Cross dissolve, Fade out."))
+            put("moodKu", schemaField("STRING", "Short Central Kurdish (Sorani) phrase for lighting and mood."))
+            put("soundCueKu", schemaField("STRING", "Short Central Kurdish (Sorani) ambient sound or SFX cue."))
+            put("veoPrompt", schemaField("STRING", "Detailed English prompt optimized for the requested Veo 3.1 model, aspect ratio, and 2D style."))
+            put("negativePrompt", schemaField("STRING", "Concise comma-separated English negative prompt avoiding 3D CGI, flicker, and watermarks."))
+            put("motionDirection", JSONObject().apply {
+                put("type", "STRING")
+                put("enum", JSONArray(MotionDirection.entries.map { it.name }))
+                put("description", "Dominant camera motion direction for 2D animatic preview.")
+            })
         }
-
-        try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { execute(primary, PRIMARY_MODEL_NAME) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(REPO_TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
-                throw e
-            }
-            Log.w(REPO_TAG, "Primary model hit transient error; falling back", e)
+        return JSONObject().apply {
+            put("type", "OBJECT")
+            put("properties", props)
+            put("required", JSONArray(listOf(
+                "durationSec", "titleKu", "actionKu", "cameraMove", "cameraMoveKu",
+                "transition", "moodKu", "soundCueKu", "veoPrompt", "negativePrompt", "motionDirection"
+            )))
         }
-
-        return withTimeout(FALLBACK_TIMEOUT_MS) { execute(fallback, FALLBACK_MODEL_NAME) }
     }
 
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
+    private fun buildScenePlanSchema(): JSONObject {
+        val props = JSONObject().apply {
+            put("titleKu", schemaField("STRING", "Evocative project title in Central Kurdish (Sorani)."))
+            put("summaryKu", schemaField("STRING", "Concise 2-sentence director summary in Central Kurdish (Sorani)."))
+            put("continuityNoteKu", schemaField("STRING", "Short Central Kurdish (Sorani) continuity note."))
+            put("paletteHex", JSONObject().apply {
+                put("type", "ARRAY")
+                put("items", schemaField("STRING", "6-digit hex color like #F7B733"))
+                put("description", "Exactly 5 cohesive hex colors describing the 2D animation palette.")
+            })
+            put("shots", JSONObject().apply {
+                put("type", "ARRAY")
+                put("items", buildShotSchema())
+                put("description", "Ordered sequential shots covering the entire requested duration.")
+            })
         }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_REGEX.containsMatchIn(message) ||
-                TRANSIENT_PHRASES.any { phrase -> phrase in message }
+        return JSONObject().apply {
+            put("type", "OBJECT")
+            put("properties", props)
+            put("required", JSONArray(listOf("titleKu", "summaryKu", "continuityNoteKu", "paletteHex", "shots")))
         }
-        return false
     }
+
+    private fun buildEnhanceSchema(): JSONObject {
+        val props = JSONObject().apply {
+            put(
+                "enhancedPromptKu",
+                schemaField(
+                    "STRING",
+                    "Vivid, camera-aware 2-3 sentence 2D animation motion prompt in natural Central Kurdish (Sorani)."
+                )
+            )
+        }
+        return JSONObject().apply {
+            put("type", "OBJECT")
+            put("properties", props)
+            put("required", JSONArray(listOf("enhancedPromptKu")))
+        }
+    }
+
+    private fun schemaField(type: String, description: String): JSONObject =
+        JSONObject().put("type", type).put("description", description)
 
     private fun parseScenePlan(
         jsonString: String,
@@ -484,6 +645,7 @@ class FirebaseScenePlanRepository(
             sourcePromptKu = sourcePromptKu,
             hasStartingFrame = hasStartingFrame,
             usedAiModel = usedAiModel,
+            isFallback = false,
             shots = shots,
             createdAtMillis = System.currentTimeMillis()
         )
@@ -553,6 +715,7 @@ internal fun normalizeDurations(rawDurations: List<Int>, totalTargetSec: Int): L
 fun buildVeoExportJson(plan: ScenePlan): String {
     val root = JSONObject().apply {
         put("studio", "KurdiMotion 2D Studio")
+        put("source", if (plan.isFallback) "local_fallback" else plan.usedAiModel)
         put("titleKu", plan.titleKu)
         put("summaryKu", plan.summaryKu)
         put("continuityNoteKu", plan.continuityNoteKu)
@@ -585,6 +748,9 @@ fun buildVeoExportJson(plan: ScenePlan): String {
 fun buildVeoExportText(plan: ScenePlan): String = buildString {
     appendLine("KurdiMotion 2D Studio — ${plan.titleKu}")
     appendLine("Model: ${plan.veoModel.modelId} | Ratio: ${plan.aspectRatio.label} | Duration: ${plan.totalDurationSec}s")
+    if (plan.isFallback) {
+        appendLine("Source: Local Fallback Generator (no GEMINI_API_KEY configured)")
+    }
     appendLine()
     plan.shots.forEach { shot ->
         val range = "${formatTimecode(shot.startSec.toFloat())} - ${formatTimecode(shot.endSec.toFloat())}"

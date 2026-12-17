@@ -502,6 +502,12 @@ private fun DirectorOverviewCard(plan: ScenePlan) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (plan.isFallback) {
+                    MetaPill(
+                        text = stringResource(R.string.overview_fallback_badge),
+                        accent = MaterialTheme.colorScheme.primary
+                    )
+                }
                 MetaPill(text = stringResource(plan.style.labelKuRes), accent = MaterialTheme.colorScheme.primary)
                 MetaPill(text = stringResource(R.string.duration_seconds_label, plan.totalDurationSec), accent = MaterialTheme.colorScheme.tertiary)
                 MetaPill(text = plan.aspectRatio.label, accent = MaterialTheme.colorScheme.onSurfaceVariant, forceLtr = true)
@@ -558,9 +564,17 @@ private fun DirectorOverviewCard(plan: ScenePlan) {
                     }
                 }
                 Text(
-                    text = stringResource(R.string.overview_planned_by, plan.usedAiModel),
+                    text = if (plan.isFallback) {
+                        stringResource(R.string.overview_planned_locally)
+                    } else {
+                        stringResource(R.string.overview_planned_by, plan.usedAiModel)
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (plan.isFallback) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

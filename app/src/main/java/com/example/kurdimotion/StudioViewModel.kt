@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -32,7 +34,7 @@ class StudioViewModel(
     private val appContext = context.applicationContext
     private val bannerIdCounter = AtomicLong(1L)
 
-    private val _uiState = MutableStateFlow(StudioUiState())
+    private val _uiState = MutableStateFlow(StudioUiState(hasApiKey = repository.hasApiKey))
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
 
     private var generationJob: Job? = null
@@ -120,11 +122,15 @@ class StudioViewModel(
         enhanceJob = viewModelScope.launch {
             _uiState.update { it.copy(isEnhancingPrompt = true, banner = null) }
             try {
-                val improved = repository.enhanceKurdishPrompt(raw, snapshot.selectedStyle)
+                val outcome = repository.enhanceKurdishPrompt(raw, snapshot.selectedStyle)
                 _uiState.update {
-                    it.copy(motionPromptKu = improved, isEnhancingPrompt = false)
+                    it.copy(motionPromptKu = outcome.value, isEnhancingPrompt = false)
                 }
-                showBanner(BannerTone.SUCCESS, str(R.string.banner_prompt_enhanced))
+                if (outcome.isFallback) {
+                    showBanner(BannerTone.INFO, str(R.string.banner_prompt_enhanced_local))
+                } else {
+                    showBanner(BannerTone.SUCCESS, str(R.string.banner_prompt_enhanced))
+                }
             } catch (e: TimeoutCancellationException) {
                 Log.e(VM_TAG, "Prompt enhancement timed out", e)
                 _uiState.update { it.copy(isEnhancingPrompt = false) }
@@ -174,6 +180,7 @@ class StudioViewModel(
                         val messageRes = when (stage) {
                             GenerationStage.PREPARING_FRAME -> R.string.status_preparing_frame
                             GenerationStage.CALLING_GEMINI -> R.string.status_calling_gemini
+                            GenerationStage.GENERATING_LOCAL -> R.string.status_generating_local
                             GenerationStage.PARSING_PLAN -> R.string.status_parsing_plan
                         }
                         _uiState.update { it.copy(generationStatusMessage = str(messageRes)) }
@@ -191,10 +198,17 @@ class StudioViewModel(
                         activeTab = StudioTab.PLAYBACK
                     )
                 }
-                showBanner(
-                    BannerTone.SUCCESS,
-                    str(R.string.banner_plan_generated, plan.shots.size, plan.totalDurationSec)
-                )
+                if (plan.isFallback) {
+                    showBanner(
+                        BannerTone.WARNING,
+                        str(R.string.banner_plan_generated_local, plan.shots.size, plan.totalDurationSec)
+                    )
+                } else {
+                    showBanner(
+                        BannerTone.SUCCESS,
+                        str(R.string.banner_plan_generated, plan.shots.size, plan.totalDurationSec)
+                    )
+                }
             } catch (e: TimeoutCancellationException) {
                 Log.e(VM_TAG, "Scene plan generation timed out", e)
                 _uiState.update { it.copy(isGenerating = false, generationStatusMessage = "") }
@@ -233,10 +247,14 @@ class StudioViewModel(
         viewModelScope.launch {
             updateShotAt(plan.id, index) { it.copy(isRegenerating = true) }
             try {
-                val updatedShot = repository.regenerateSingleScene(plan, index)
-                updateShotAt(plan.id, index) { updatedShot.copy(isRegenerating = false) }
+                val outcome = repository.regenerateSingleScene(plan, index)
+                updateShotAt(plan.id, index) { outcome.value.copy(isRegenerating = false) }
                 _uiState.update { it.copy(expandedSceneNumber = sceneNumber) }
-                showBanner(BannerTone.SUCCESS, str(R.string.banner_scene_regenerated, sceneNumber))
+                if (outcome.isFallback) {
+                    showBanner(BannerTone.INFO, str(R.string.banner_scene_regenerated_local, sceneNumber))
+                } else {
+                    showBanner(BannerTone.SUCCESS, str(R.string.banner_scene_regenerated, sceneNumber))
+                }
             } catch (e: TimeoutCancellationException) {
                 Log.e(VM_TAG, "Regenerating scene $sceneNumber timed out", e)
                 updateShotAt(plan.id, index) { it.copy(isRegenerating = false) }
@@ -361,6 +379,7 @@ class StudioViewModel(
         enhanceJob?.cancel()
         pausePlayback()
         _uiState.value = StudioUiState(
+            hasApiKey = repository.hasApiKey,
             banner = StatusBanner(
                 id = bannerIdCounter.getAndIncrement(),
                 tone = BannerTone.INFO,
@@ -456,13 +475,17 @@ class StudioViewModel(
         if (e is EmptyAiResponseException) {
             return str(R.string.banner_error_empty)
         }
-        val raw = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-        val lowered = raw.lowercase()
-        return if ("app check" in lowered || "403" in lowered || "permission" in lowered) {
-            str(R.string.banner_error_app_check, raw)
-        } else {
-            fallbackFormatter(raw)
+        if (e is SocketTimeoutException) {
+            return str(R.string.banner_error_timeout)
         }
+        if (e is GeminiHttpException && (e.statusCode == 401 || e.statusCode == 403)) {
+            return str(R.string.banner_error_api_key, e.statusCode)
+        }
+        if (e is IOException) {
+            return str(R.string.banner_error_network)
+        }
+        val raw = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+        return fallbackFormatter(raw)
     }
 
     private fun str(@StringRes resId: Int, vararg args: Any): String {
@@ -483,7 +506,7 @@ class StudioViewModel(
             if (modelClass.isAssignableFrom(StudioViewModel::class.java)) {
                 val appContext = context.applicationContext
                 return StudioViewModel(
-                    repository = FirebaseScenePlanRepository(appContext),
+                    repository = GeminiRestScenePlanRepository(appContext),
                     context = appContext
                 ) as T
             }

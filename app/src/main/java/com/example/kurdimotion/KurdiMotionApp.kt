@@ -84,6 +84,7 @@ fun KurdiMotionApp(viewModel: StudioViewModel) {
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
                         topBar = {
                             KurdiMotionTopBar(
+                                hasApiKey = uiState.hasApiKey,
                                 hasResettableContent = hasResettable,
                                 isBusy = uiState.isBusy,
                                 onResetClick = viewModel::resetStudio

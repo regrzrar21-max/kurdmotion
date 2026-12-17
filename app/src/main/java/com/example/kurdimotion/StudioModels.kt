@@ -154,6 +154,7 @@ data class ScenePlan(
     val sourcePromptKu: String,
     val hasStartingFrame: Boolean,
     val usedAiModel: String,
+    val isFallback: Boolean = false,
     val shots: List<SceneShot>,
     val createdAtMillis: Long
 ) {
@@ -163,6 +164,7 @@ data class ScenePlan(
 
 data class StudioUiState(
     val activeTab: StudioTab = StudioTab.STUDIO,
+    val hasApiKey: Boolean = false,
     val selectedFrameUri: Uri? = null,
     val selectedFrameResolution: String? = null,
     val motionPromptKu: String = "",

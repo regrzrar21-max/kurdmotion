@@ -203,6 +203,7 @@ fun KurdiMotionEmblem(
 
 @Composable
 fun KurdiMotionTopBar(
+    hasApiKey: Boolean,
     hasResettableContent: Boolean,
     isBusy: Boolean,
     onResetClick: () -> Unit,
@@ -253,12 +254,23 @@ fun KurdiMotionTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    val badgeAccent = if (hasApiKey) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                    val badgeContainer = if (hasApiKey) {
+                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                    }
                     Surface(
+                        modifier = Modifier.testTag("api_mode_badge"),
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                        color = badgeContainer,
                         border = BorderStroke(
                             width = 1.dp,
-                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)
+                            color = badgeAccent.copy(alpha = 0.45f)
                         )
                     ) {
                         Row(
@@ -270,12 +282,15 @@ fun KurdiMotionTopBar(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.tertiary)
+                                    .background(badgeAccent)
                             )
                             Text(
-                                text = stringResource(R.string.studio_header_badge),
+                                text = stringResource(
+                                    if (hasApiKey) R.string.studio_badge_gemini_ready
+                                    else R.string.studio_badge_local_mode
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                color = badgeAccent,
                                 maxLines = 1
                             )
                         }
