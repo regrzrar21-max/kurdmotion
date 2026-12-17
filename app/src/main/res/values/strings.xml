@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KurdiMotion</string>
+    <string name="studio_brand_subtitle">ستۆدیۆی ئەنیمەیشنی 2D</string>
+    <string name="studio_header_badge">سێل ستۆدیۆ</string>
+    <string name="action_reset_studio">سڕینەوە و دەستپێکردنەوە</string>
+    <string name="action_dismiss_banner">داخستنی ئاگادارکردنەوە</string>
+    <string name="action_retry">دووبارە هەوڵدانەوە</string>
+
+    <!-- Navigation -->
+    <string name="nav_studio">ستۆدیۆ</string>
+    <string name="nav_playback">پەخش و پلان</string>
+    <string name="cd_nav_studio">چوون بۆ بەشی ستۆدیۆ</string>
+    <string name="cd_nav_playback">چوون بۆ بەشی پەخش و پلانی دیمەن</string>
+    <string name="cd_app_emblem">هێمای KurdiMotion 2D Studio</string>
+
+    <!-- Starting 2D Frame Section -->
+    <string name="section_frame_title">فریمی دەستپێکی 2D</string>
+    <string name="section_frame_badge_optional">بێ وێنەش دەکرێت</string>
+    <string name="section_frame_badge_ready">ئامادەیە</string>
+    <string name="frame_empty_title">فریمی یەکەمی دیمەنەکە هەڵبژێرە</string>
+    <string name="frame_empty_subtitle">وێنەیەکی 2D لە گەلەری باربکە بۆ ئەوەی Gemini لەسەر بنەمای ئەو پلانی جووڵەکە بنووسێت.</string>
+    <string name="action_pick_frame">هەڵبژاردنی وێنە</string>
+    <string name="action_change_frame">گۆڕین</string>
+    <string name="action_remove_frame">لابردن</string>
+    <string name="cd_selected_frame">پێشبینینی فریمی دەستپێکی هەڵبژێردراو</string>
+    <string name="cd_change_frame">گۆڕینی فریمی دەستپێک</string>
+    <string name="cd_remove_frame">لابردنی فریمی دەستپێک</string>
+    <string name="frame_tag_starting">فریمی 01</string>
+    <string name="frame_tag_guide_label">چوارچێوەی %1$s</string>
+
+    <!-- Prompt Input Section -->
+    <string name="section_prompt_title">وەسفی جووڵە بە کوردی</string>
+    <string name="prompt_hint">بۆ نموونە: کچێکی گەنج لەسەر بانی ماڵێکی کۆنی هەولێر لە کاتی خۆرئاوابووندا، با قژی دەجووڵێنێت و فانۆسەکان هەڵدەفڕن بۆ ئاسمان…</string>
+    <string name="prompt_label">پرۆمپتی جووڵەی 2D</string>
+    <string name="prompt_char_count">%1$d پیت</string>
+    <string name="action_clear_prompt">پاککردنەوەی دەق</string>
+    <string name="action_enhance_prompt">باشترکردن بە AI</string>
+    <string name="action_enhancing_prompt">باشتر دەکرێت…</string>
+    <string name="prompt_samples_label">بیرۆکەی خێرا:</string>
+    <string name="prompt_sample_1_title">فانۆسی شەو</string>
+    <string name="prompt_sample_1_text">منداڵێک لە شەوی نەورۆزدا فانۆسێکی گەش لە نێوان چیاکانی کوردستان هەڵدەدات، گەردیلەی ئاگر بە هێمنی بەرز دەبنەوە و کامێرا بە نەرمی دەڕواتە سەرەوە.</string>
+    <string name="prompt_sample_2_title">بارانی بازاڕ</string>
+    <string name="prompt_sample_2_text">پشیلەیەکی بچووک لە ژێر چەتری چایخانەیەکی کۆن لە کاتی باراندا دادەنیشێت، هەڵمی چا دەجووڵێت و ڕووناکی زەرد لەسەر شەقامە تەڕەکە دەدرەوشێتەوە.</string>
+    <string name="prompt_sample_3_title">سوارچاکی با</string>
+    <string name="prompt_sample_3_text">سوارچاکێکی گەنج بەسەر دۆڵێکی زێڕیندا تێدەپەڕێت، عەباکەی و گژوگیای دەشتەکە لەگەڵ بای بەهێزدا شەپۆل دەدەن و کامێرا بە تەنیشتیدا خێرا دەڕوات.</string>
+
+    <!-- Animation Style Presets -->
+    <string name="section_style_title">شێوازی ئەنیمەیشنی 2D</string>
+    <string name="style_anime_ku">ئەنیمی دەستکێشراو</string>
+    <string name="style_anime_en" translatable="false">Hand-Drawn 2D Anime</string>
+    <string name="style_anime_desc">هێڵی ناسک، سێبەری گەرم و جووڵەی سۆزداری</string>
+
+    <string name="style_cel_ku">کارتۆنی سێلی کلاسیک</string>
+    <string name="style_cel_en" translatable="false">Classic Cel Cartoon</string>
+    <string name="style_cel_desc">هێڵی مەرەکەبی تۆخ و ڕەنگی سێلی ڕوون</string>
+
+    <string name="style_storybook_ku">چیرۆککتێبی 2D</string>
+    <string name="style_storybook_en" translatable="false">Storybook 2D</string>
+    <string name="style_storybook_desc">هەستی ئاوڕەنگ، تێکستچەری کاغەز و خەیاڵی</string>
+
+    <string name="style_cinematic_ku">سینەمایی ستۆدیۆی 2D</string>
+    <string name="style_cinematic_en" translatable="false">Studio Cinematic 2D</string>
+    <string name="style_cinematic_desc">ڕووناکی دراماتیک، پارالاکسی قووڵ و فیلمی</string>
+
+    <!-- Duration Presets -->
+    <string name="section_duration_title">ماوەی ڤیدیۆ</string>
+    <string name="duration_seconds_label">%1$d چرکە</string>
+    <string name="duration_shots_hint">~%1$d دیمەن</string>
+    <string name="duration_short_tag" translatable="false">%1$ds</string>
+
+    <!-- Aspect Ratio Presets -->
+    <string name="section_ratio_title">ڕێژەی دیمەن</string>
+    <string name="ratio_16_9_ku">سینەمایی</string>
+    <string name="ratio_9_16_ku">ستوونی</string>
+    <string name="ratio_4_5_ku">پۆرتریت</string>
+    <string name="ratio_1_1_ku">چوارگۆشە</string>
+    <string name="ratio_4_3_ku">کلاسیک</string>
+
+    <!-- Veo Model Selection -->
+    <string name="section_model_title">مۆدێلی ئامانجی Veo</string>
+    <string name="model_veo_fast_title">Veo 3.1 خێرا</string>
+    <string name="model_veo_fast_badge">پێشنیارکراو</string>
+    <string name="model_veo_fast_desc">گەشەپێدانی خێرا و تاقیکردنەوەی بیرۆکە بە تێچووی کەمتر</string>
+    <string name="model_veo_fast_id" translatable="false">veo-3.1-fast-generate-001</string>
+
+    <string name="model_veo_std_title">Veo 3.1 ستاندەرد</string>
+    <string name="model_veo_std_badge">کوالێتی بەرز</string>
+    <string name="model_veo_std_desc">وردەکاری قووڵتر بۆ جووڵەی 2D و ڕووناکی دیمەنی کۆتایی</string>
+    <string name="model_veo_std_id" translatable="false">veo-3.1-generate-001</string>
+
+    <!-- Generate CTA & Progress -->
+    <string name="action_generate_plan">دروستکردنی پلانی دیمەن و پرۆمپت</string>
+    <string name="action_regenerate_plan">نوێکردنەوەی هەموو پلانەکە</string>
+    <string name="action_cancel">هەڵوەشاندنەوە</string>
+    <string name="action_open_playback">بینینی پلانەکە (%1$d دیمەن)</string>
+    <string name="status_preparing_frame">ئامادەکردنی فریمی دەستپێک…</string>
+    <string name="status_calling_gemini">Gemini خەریکی داڕشتنی پلانی دیمەن و پرۆمپتەکانی Veo ـیە…</string>
+    <string name="status_parsing_plan">ڕێکخستنی کات و تێپەڕبوونی دیمەنەکان…</string>
+
+    <!-- Status & Error Banners -->
+    <string name="banner_prompt_required">تکایە سەرەتا وەسفی جووڵەکە بە کوردی بنووسە یان بیرۆکەیەکی خێرا هەڵبژێرە.</string>
+    <string name="banner_prompt_required_enhance">تکایە سەرەتا چەند وشەیەک بنووسە بۆ ئەوەی AI باشتری بکات.</string>
+    <string name="banner_frame_selected">فریمی دەستپێک بە سەرکەوتوویی هەڵبژێردرا.</string>
+    <string name="banner_frame_removed">فریمی دەستپێک لابرا. دەتوانیت تەنها بە دەق پلان دروست بکەیت.</string>
+    <string name="banner_frame_decode_failed">نەتوانرا وێنەکە بخوێنرێتەوە. تکایە وێنەیەکی تر هەڵبژێرە.</string>
+    <string name="banner_plan_generated">پلانی %1$d دیمەنی بۆ %2$d چرکە بە سەرکەوتوویی دروست کرا!</string>
+    <string name="banner_plan_cancelled">دروستکردنی پلانەکە هەڵوەشێنرایەوە.</string>
+    <string name="banner_prompt_enhanced">پرۆمپتە کوردییەکەت بە سەرکەوتوویی دەوڵەمەند کرا.</string>
+    <string name="banner_scene_regenerated">دیمەنی %1$d بە سەرکەوتوویی نوێ کرایەوە.</string>
+    <string name="banner_copied_prompt">پرۆمپتی دیمەنی %1$d کۆپی کرا.</string>
+    <string name="banner_copied_all">هەموو پرۆمپتەکانی Veo کۆپی کران.</string>
+    <string name="banner_copied_json">پاکێجی JSON ـی Veo کۆپی کرا.</string>
+    <string name="banner_studio_reset">ستۆدیۆ پاک کرایەوە و ئامادەیە بۆ پڕۆژەی نوێ.</string>
+    <string name="banner_error_timeout">کاتەکە تەواو بوو پێش وەڵامی مۆدێلەکە. تکایە دڵنیابە لە ئینتەرنێت و دووبارە هەوڵ بدەوە.</string>
+    <string name="banner_error_empty">مۆدێلەکە وەڵامێکی بەتاڵی ناردەوە. تکایە دووبارە هەوڵ بدەوە.</string>
+    <string name="banner_error_generic">هەڵەیەک لە کاتی پەیوەندیکردن بە Gemini ڕوویدا: %1$s</string>
+    <string name="banner_error_scene_regen">نوێکردنەوەی دیمەنی %1$d سەرکەوتوو نەبوو: %2$s</string>
+    <string name="banner_error_enhance">باشترکردنی پرۆمپت سەرکەوتوو نەبوو: %1$s</string>
+    <string name="banner_error_app_check">پشتڕاستکردنەوەی Firebase App Check یان مۆڵەت سەرکەوتوو نەبوو (%1$s).</string>
+
+    <!-- Playback & Scene Plan Tab -->
+    <string name="playback_empty_title">هێشتا پلانی دیمەن دروست نەکراوە</string>
+    <string name="playback_empty_subtitle">لە بەشی ستۆدیۆ فریمی 2D و وەسفی جووڵەکەت دابنێ، پاشان پلان و پرۆمپتە ئامادەکانی Veo لێرە ببینی و وەک ئەنیماتیک پەخشی بکەیت.</string>
+    <string name="action_go_to_studio">گەڕانەوە بۆ ستۆدیۆ</string>
+
+    <string name="monitor_badge_animatic" translatable="false">ANIMATIC</string>
+    <string name="monitor_badge_slate">تەختەی ستۆریبۆرد</string>
+    <string name="monitor_scene_counter" translatable="false">S%1$d/%2$d</string>
+    <string name="cd_play_pause">پەخش یان وەستان</string>
+    <string name="cd_prev_scene">دیمەنی پێشوو</string>
+    <string name="cd_next_scene">دیمەنی داهاتوو</string>
+    <string name="cd_replay">دووبارەکردنەوە لە سەرەتاوە</string>
+    <string name="cd_toggle_loop">گۆڕینی دووبارەپەخشکردنەوەی بەردەوام</string>
+    <string name="cd_toggle_guides">نیشاندان یان شاردنەوەی هێڵی سەلامەتی کامێرا</string>
+    <string name="cd_cycle_speed">گۆڕینی خێرایی پەخش</string>
+    <string name="cd_timeline_slider">شریتی کاتی ئەنیماتیک</string>
+    <string name="speed_label" translatable="false">%1$sx</string>
+
+    <string name="overview_title">پوختەی دەرهێنەر</string>
+    <string name="overview_continuity_label">بەردەوامی بینراو</string>
+    <string name="overview_palette_label">پالێتی ڕەنگ</string>
+    <string name="overview_planned_by">داڕێژراوە بە %1$s</string>
+    <string name="overview_veo_note">Gemini پلانی دیمەن و پرۆمپتە ئامادەکانی Veo دروست دەکات. بۆ ڕێندەرکردنی ڤیدیۆی MP4 ـی کۆتایی لەسەر مۆدێلی %1$s، پاکێجی JSON یان پرۆمپتەکان کۆپی بکە یان هاوبەشی بکە بۆ سێرڤەری Vertex AI یان Veo.</string>
+
+    <string name="action_copy_all">کۆپی هەمووی</string>
+    <string name="action_copy_json">کۆپی JSON</string>
+    <string name="action_share_pack">هاوبەشکردن</string>
+    <string name="share_chooser_title">هاوبەشکردنی پاکێجی Veo</string>
+
+    <string name="scenes_section_title">دیمەنەکان و پرۆمپتەکانی Veo</string>
+    <string name="scenes_count_badge">%1$d دیمەن</string>
+    <string name="scene_badge_live">پەخش دەبێت</string>
+    <string name="scene_duration_chip">%1$d چرکە</string>
+    <string name="scene_camera_label">کامێرا</string>
+    <string name="scene_transition_label">گواستنەوە</string>
+    <string name="scene_mood_label">ڕووناکی و هەست</string>
+    <string name="scene_sound_label">دەنگ و کەش</string>
+    <string name="scene_veo_prompt_label">پرۆمپتی ئامادەی Veo</string>
+    <string name="scene_negative_prompt_label">پرۆمپتی نەرێنی</string>
+    <string name="action_play_scene">پەخشی دیمەن</string>
+    <string name="action_copy_prompt">کۆپی پرۆمپت</string>
+    <string name="action_copied">کۆپی کرا</string>
+    <string name="action_reroll_scene">نوێکردنەوە</string>
+    <string name="action_expand_prompt">نیشاندانی پرۆمپتی Veo</string>
+    <string name="action_collapse_prompt">شاردنەوەی پرۆمپتی Veo</string>
+    <string name="scene_regenerating">نوێ دەکرێتەوە…</string>
+</resources>

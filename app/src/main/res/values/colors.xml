@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="studio_background">#0C0F1A</color>
+    <color name="studio_surface">#141929</color>
+    <color name="studio_surface_elevated">#1B2236</color>
+    <color name="studio_primary">#F7B733</color>
+    <color name="studio_secondary">#FF6B5B</color>
+    <color name="studio_tertiary">#36D6C3</color>
+</resources>

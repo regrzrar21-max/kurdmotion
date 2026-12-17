@@ -1,0 +1,6 @@
+{
+  "name": "KurdiMotion",
+  "description": "Central Kurdish (Sorani) RTL 2D animation prompt and Veo scene-plan studio powered by Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
