@@ -1,16 +1,8 @@
 package com.example.kurdimotion
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,30 +31,19 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MovieFilter
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Theaters
-import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,11 +52,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,6 +73,13 @@ fun PlaybackScenePlanScreen(
     onToggleLoop: () -> Unit,
     onCycleSpeed: () -> Unit,
     onToggleSafeGuides: () -> Unit,
+    onToggleMute: () -> Unit,
+    onClipEnded: () -> Unit,
+    onVideoPositionTick: (Float) -> Unit,
+    onVideoPlaybackError: (String?) -> Unit,
+    onRenderAllVideos: () -> Unit,
+    onRenderSceneVideo: (Int) -> Unit,
+    onCancelVideoRendering: () -> Unit,
     onToggleSceneExpanded: (Int) -> Unit,
     onRegenerateScene: (Int) -> Unit,
     onCopySinglePrompt: (SceneShot) -> Unit,
@@ -134,9 +120,12 @@ fun PlaybackScenePlanScreen(
                         frameUri = uiState.selectedFrameUri,
                         playbackPositionSec = uiState.playbackPositionSec,
                         isPlaying = uiState.isPlaying,
+                        isMuted = uiState.isMuted,
                         isLooping = uiState.isLooping,
                         playbackSpeed = uiState.playbackSpeed,
                         showSafeGuides = uiState.showSafeGuides,
+                        seekRequestToken = uiState.seekRequestToken,
+                        seekTargetMs = uiState.seekTargetMs,
                         onTogglePlayPause = onTogglePlayPause,
                         onPreviousScene = onPreviousScene,
                         onNextScene = onNextScene,
@@ -145,7 +134,18 @@ fun PlaybackScenePlanScreen(
                         onSelectScene = { idx -> onSelectScene(idx, false) },
                         onToggleLoop = onToggleLoop,
                         onCycleSpeed = onCycleSpeed,
-                        onToggleSafeGuides = onToggleSafeGuides
+                        onToggleSafeGuides = onToggleSafeGuides,
+                        onToggleMute = onToggleMute,
+                        onClipEnded = onClipEnded,
+                        onVideoPositionTick = onVideoPositionTick,
+                        onVideoPlaybackError = onVideoPlaybackError
+                    )
+                    VideoRenderProgressCard(
+                        plan = plan,
+                        isRendering = uiState.isRenderingVideos,
+                        statusMessage = uiState.videoRenderStatusMessage,
+                        onRenderAll = onRenderAllVideos,
+                        onCancelRender = onCancelVideoRendering
                     )
                     ExportActionBar(
                         copiedKey = uiState.copiedFeedbackKey,
@@ -176,7 +176,9 @@ fun PlaybackScenePlanScreen(
                             onSelectAndPlay = { onSelectScene(idx, true) },
                             onToggleExpand = { onToggleSceneExpanded(shot.sceneNumber) },
                             onCopyPrompt = { onCopySinglePrompt(shot) },
-                            onRegenerate = { onRegenerateScene(shot.sceneNumber) }
+                            onRegenerate = { onRegenerateScene(shot.sceneNumber) },
+                            onRenderVideo = { onRenderSceneVideo(shot.sceneNumber) },
+                            onCancelRender = onCancelVideoRendering
                         )
                     }
                 }
@@ -204,9 +206,12 @@ fun PlaybackScenePlanScreen(
                             frameUri = uiState.selectedFrameUri,
                             playbackPositionSec = uiState.playbackPositionSec,
                             isPlaying = uiState.isPlaying,
+                            isMuted = uiState.isMuted,
                             isLooping = uiState.isLooping,
                             playbackSpeed = uiState.playbackSpeed,
                             showSafeGuides = uiState.showSafeGuides,
+                            seekRequestToken = uiState.seekRequestToken,
+                            seekTargetMs = uiState.seekTargetMs,
                             onTogglePlayPause = onTogglePlayPause,
                             onPreviousScene = onPreviousScene,
                             onNextScene = onNextScene,
@@ -215,7 +220,20 @@ fun PlaybackScenePlanScreen(
                             onSelectScene = { idx -> onSelectScene(idx, false) },
                             onToggleLoop = onToggleLoop,
                             onCycleSpeed = onCycleSpeed,
-                            onToggleSafeGuides = onToggleSafeGuides
+                            onToggleSafeGuides = onToggleSafeGuides,
+                            onToggleMute = onToggleMute,
+                            onClipEnded = onClipEnded,
+                            onVideoPositionTick = onVideoPositionTick,
+                            onVideoPlaybackError = onVideoPlaybackError
+                        )
+                    }
+                    item(key = "render_progress") {
+                        VideoRenderProgressCard(
+                            plan = plan,
+                            isRendering = uiState.isRenderingVideos,
+                            statusMessage = uiState.videoRenderStatusMessage,
+                            onRenderAll = onRenderAllVideos,
+                            onCancelRender = onCancelVideoRendering
                         )
                     }
                     item(key = "export") {
@@ -242,7 +260,9 @@ fun PlaybackScenePlanScreen(
                             onSelectAndPlay = { onSelectScene(idx, true) },
                             onToggleExpand = { onToggleSceneExpanded(shot.sceneNumber) },
                             onCopyPrompt = { onCopySinglePrompt(shot) },
-                            onRegenerate = { onRegenerateScene(shot.sceneNumber) }
+                            onRegenerate = { onRegenerateScene(shot.sceneNumber) },
+                            onRenderVideo = { onRenderSceneVideo(shot.sceneNumber) },
+                            onCancelRender = onCancelVideoRendering
                         )
                     }
                 }
@@ -582,21 +602,35 @@ private fun DirectorOverviewCard(plan: ScenePlan) {
 
             HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp).padding(top = 2.dp)
-                )
-                Text(
-                    text = stringResource(R.string.overview_veo_note, plan.veoModel.modelId),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp).padding(top = 2.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.overview_veo_note, plan.veoModel.modelId),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (plan.aspectRatio.requiresRatioMapping) {
+                    Text(
+                        text = stringResource(
+                            R.string.overview_ratio_mapped_note,
+                            plan.aspectRatio.veoApiRatio,
+                            plan.aspectRatio.label
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.padding(start = 24.dp)
+                    )
+                }
             }
         }
     }
@@ -650,325 +684,6 @@ private fun ScenesHeaderRow(count: Int) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SceneShotCard(
-    shot: SceneShot,
-    isActive: Boolean,
-    isPlaying: Boolean,
-    isExpanded: Boolean,
-    isCopied: Boolean,
-    onSelectAndPlay: () -> Unit,
-    onToggleExpand: () -> Unit,
-    onCopyPrompt: () -> Unit,
-    onRegenerate: () -> Unit
-) {
-    val border by animateColorAsState(
-        targetValue = if (isActive) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        },
-        animationSpec = tween(180),
-        label = "shot_border_${shot.sceneNumber}"
-    )
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("scene_card_${shot.sceneNumber}"),
-        shape = MaterialTheme.shapes.large,
-        color = if (isActive) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = BorderStroke(if (isActive) 1.6.dp else 1.dp, border)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(onClick = onToggleExpand),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isActive) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        LtrScope {
-                            Text(
-                                text = "%02d".format(java.util.Locale.US, shot.sceneNumber),
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = if (isActive) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = shot.titleKu,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (isPlaying) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.scene_badge_live),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    LtrScope {
-                        Text(
-                            text = "${formatTimecode(shot.startSec.toFloat())} – ${formatTimecode(shot.endSec.toFloat())}  (${shot.durationSec}s)",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace
-                            ),
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
-                    }
-                }
-
-                Icon(
-                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = stringResource(
-                        if (isExpanded) R.string.action_collapse_prompt else R.string.action_expand_prompt
-                    ),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (shot.actionKu.isNotBlank()) {
-                Text(
-                    text = shot.actionKu,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ShotCueTag(icon = Icons.Rounded.Videocam, text = shot.cameraMoveKu, tint = MaterialTheme.colorScheme.tertiary)
-                ShotCueTag(icon = Icons.Rounded.SwapHoriz, text = shot.transition, tint = MaterialTheme.colorScheme.primary)
-                if (shot.moodKu.isNotBlank()) {
-                    ShotCueTag(icon = Icons.Rounded.WbTwilight, text = shot.moodKu, tint = MaterialTheme.colorScheme.secondary)
-                }
-                if (shot.soundCueKu.isNotBlank()) {
-                    ShotCueTag(icon = Icons.Rounded.GraphicEq, text = shot.soundCueKu, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = fadeIn(tween(160)) + expandVertically(tween(200)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.scene_veo_prompt_label),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            LtrScope {
-                                Text(
-                                    text = shot.veoPrompt,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            if (shot.negativePrompt.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = stringResource(R.string.scene_negative_prompt_label),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                                LtrScope {
-                                    Text(
-                                        text = shot.negativePrompt,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = FontFamily.Monospace
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = onSelectAndPlay,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("play_scene_${shot.sceneNumber}_button"),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.action_play_scene),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onCopyPrompt,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("copy_scene_${shot.sceneNumber}_button"),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isCopied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = if (isCopied) {
-                            MaterialTheme.colorScheme.tertiary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (isCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = stringResource(if (isCopied) R.string.action_copied else R.string.action_copy_prompt),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onRegenerate,
-                    enabled = !shot.isRegenerating,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("reroll_scene_${shot.sceneNumber}_button"),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    if (shot.isRegenerating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.action_reroll_scene),
-                            modifier = Modifier.size(17.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShotCueTag(
-    icon: ImageVector,
-    text: String,
-    tint: Color
-) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(13.dp)
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }

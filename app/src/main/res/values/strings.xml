@@ -91,8 +91,9 @@
     <string name="model_veo_std_id" translatable="false">veo-3.1-generate-001</string>
 
     <!-- Generate CTA & Progress -->
-    <string name="action_generate_plan">دروستکردنی پلانی دیمەن و پرۆمپت</string>
-    <string name="action_regenerate_plan">نوێکردنەوەی هەموو پلانەکە</string>
+    <string name="action_generate_plan">دروستکردنی دیمەن و ڤیدیۆی Veo</string>
+    <string name="action_regenerate_plan">نوێکردنەوەی هەموو دیمەنەکان</string>
+    <string name="studio_no_key_hint">کلیلی GEMINI_API_KEY دانەنراوە — تەنها پلانی خۆجێیی دروست دەبێت و ڤیدیۆی Veo ڕێندەر نابێت.</string>
     <string name="action_cancel">هەڵوەشاندنەوە</string>
     <string name="action_open_playback">بینینی پلانەکە (%1$d دیمەن)</string>
     <string name="status_preparing_frame">ئامادەکردنی فریمی دەستپێک…</string>
@@ -131,6 +132,8 @@
     <string name="action_go_to_studio">گەڕانەوە بۆ ستۆدیۆ</string>
 
     <string name="monitor_badge_animatic" translatable="false">ANIMATIC</string>
+    <string name="monitor_badge_veo_video" translatable="false">VEO MP4</string>
+    <string name="monitor_badge_rendering">ڕێندەر دەبێت…</string>
     <string name="monitor_badge_slate">تەختەی ستۆریبۆرد</string>
     <string name="monitor_scene_counter" translatable="false">S%1$d/%2$d</string>
     <string name="cd_play_pause">پەخش یان وەستان</string>
@@ -139,6 +142,7 @@
     <string name="cd_replay">دووبارەکردنەوە لە سەرەتاوە</string>
     <string name="cd_toggle_loop">گۆڕینی دووبارەپەخشکردنەوەی بەردەوام</string>
     <string name="cd_toggle_guides">نیشاندان یان شاردنەوەی هێڵی سەلامەتی کامێرا</string>
+    <string name="cd_toggle_mute">بێدەنگکردن یان کردنەوەی دەنگی ڤیدیۆ</string>
     <string name="cd_cycle_speed">گۆڕینی خێرایی پەخش</string>
     <string name="cd_timeline_slider">شریتی کاتی ئەنیماتیک</string>
     <string name="speed_label" translatable="false">%1$sx</string>
@@ -149,7 +153,35 @@
     <string name="overview_planned_by">داڕێژراوە بە %1$s</string>
     <string name="overview_planned_locally">داڕێژراوە بە شێوەی خۆجێیی (بێ کلیل)</string>
     <string name="overview_fallback_badge">نموونەی خۆجێیی</string>
-    <string name="overview_veo_note">Gemini پلانی دیمەن و پرۆمپتە ئامادەکانی Veo دروست دەکات. بۆ ڕێندەرکردنی ڤیدیۆی MP4 ـی کۆتایی لەسەر مۆدێلی %1$s، پاکێجی JSON یان پرۆمپتەکان کۆپی بکە یان هاوبەشی بکە بۆ سێرڤەری Vertex AI یان Veo.</string>
+    <string name="overview_veo_note">دیمەنەکان ڕاستەوخۆ بە مۆدێلی %1$s ڕێندەر دەکرێن و لەسەر ئامێرەکەت پاشەکەوت دەکرێن بۆ پەخشی راستەقینەی MP4. هەروەها دەتوانیت پرۆمپت و JSON کۆپی بکەیت.</string>
+    <string name="overview_ratio_mapped_note">تێبینی: Veo 3.1 بە فەرمی ڕێژەی %1$s دروست دەکات و پەخشکەرەکە بە وردی بە چوارچێوەی %2$s پیشانی دەدات.</string>
+
+    <!-- Veo Video Rendering -->
+    <string name="render_bar_title">ڕێندەرکردنی ڤیدیۆی Veo</string>
+    <string name="render_bar_progress_count">%1$d / %2$d ڤیدیۆ ئامادەیە</string>
+    <string name="action_render_all_videos">ڕێندەرکردنی هەموو ڤیدیۆکان بە Veo</string>
+    <string name="action_render_scene_video">دروستکردنی ڤیدیۆ</string>
+    <string name="action_rerender_scene_video">دووبارە ڕێندەر</string>
+    <string name="action_cancel_render">ڕاگرتنی ڕێندەر</string>
+    <string name="shot_video_queued">لە ڕیزدایە</string>
+    <string name="shot_video_submitting">ناردن بۆ Veo…</string>
+    <string name="shot_video_polling">دروست دەکرێت… (%1$d چرکە)</string>
+    <string name="shot_video_downloading">داگرتنی MP4…</string>
+    <string name="shot_video_ready">MP4 ئامادەیە · %1$s</string>
+    <string name="shot_video_failed">ڕێندەر شکستی هێنا</string>
+    <string name="status_veo_submitting">ناردنی دیمەنی %1$d بۆ %2$s…</string>
+    <string name="status_veo_polling">Veo خەریکی دروستکردنی ڤیدیۆی دیمەنی %1$d/%2$d ـە… (%3$d چرکە)</string>
+    <string name="status_veo_downloading">داگرتن و پاشەکەوتکردنی ڤیدیۆی دیمەنی %1$d…</string>
+    <string name="banner_veo_missing_key">کلیلی GEMINI_API_KEY دانەنراوە، بۆیە ڤیدیۆی Veo دروست نەکرا. تکایە کلیلەکە لە بەشی Secrets ـی AI Studio زیاد بکە.</string>
+    <string name="banner_veo_plan_local_no_key">پلانی %1$d دیمەنی بە شێوەی خۆجێیی دروست کرا، بەڵام کلیلی GEMINI_API_KEY دانەنراوە بۆ دروستکردنی ڤیدیۆی Veo. کلیلەکە لە بەشی Secrets ـی AI Studio زیاد بکە.</string>
+    <string name="banner_veo_starting">پلانەکە ئامادەیە! دەستکرا بە دروستکردنی ڤیدیۆکان بە %1$s…</string>
+    <string name="banner_veo_scene_ready">ڤیدیۆی دیمەنی %1$d بە سەرکەوتوویی پاشەکەوت کرا و ئامادەی پەخشە!</string>
+    <string name="banner_veo_all_ready">هەموو %1$d ڤیدیۆکە بە سەرکەوتوویی دروست کران و لەسەر ئامێرەکە پاشەکەوت کران!</string>
+    <string name="banner_veo_cancelled">ڕێندەرکردنی ڤیدیۆکان ڕاگیرا.</string>
+    <string name="banner_veo_safety_filtered">ڤیدیۆی دیمەنی %1$d بەهۆی فلتەری سەلامەتی Veo ڕاگیرا: %2$s</string>
+    <string name="banner_veo_timeout">کاتی دروستکردنی ڤیدیۆی دیمەنی %1$d تەواو بوو. تکایە دووبارە هەوڵ بدەوە.</string>
+    <string name="banner_veo_failed">دروستکردنی ڤیدیۆی دیمەنی %1$d سەرکەوتوو نەبوو: %2$s</string>
+    <string name="banner_video_playback_error">هەڵەیەک لە کاتی پەخشکردنی ڤیدیۆکە ڕوویدا: %1$s</string>
 
     <string name="action_copy_all">کۆپی هەمووی</string>
     <string name="action_copy_json">کۆپی JSON</string>

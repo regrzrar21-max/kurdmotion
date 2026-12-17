@@ -110,7 +110,7 @@ fun KurdiMotionApp(viewModel: StudioViewModel) {
                             StudioStatusBanner(
                                 banner = uiState.banner,
                                 onDismiss = viewModel::dismissBanner,
-                                onRetry = viewModel::generateScenePlan
+                                onRetry = viewModel::onBannerRetry
                             )
 
                             Crossfade(
@@ -149,6 +149,13 @@ fun KurdiMotionApp(viewModel: StudioViewModel) {
                                         onToggleLoop = viewModel::toggleLoop,
                                         onCycleSpeed = viewModel::cyclePlaybackSpeed,
                                         onToggleSafeGuides = viewModel::toggleSafeGuides,
+                                        onToggleMute = viewModel::toggleMute,
+                                        onClipEnded = viewModel::onClipEnded,
+                                        onVideoPositionTick = viewModel::onVideoPositionTick,
+                                        onVideoPlaybackError = viewModel::onVideoPlaybackError,
+                                        onRenderAllVideos = viewModel::renderRemainingVideos,
+                                        onRenderSceneVideo = viewModel::renderSingleSceneVideo,
+                                        onCancelVideoRendering = viewModel::cancelVideoRendering,
                                         onToggleSceneExpanded = viewModel::toggleSceneExpanded,
                                         onRegenerateScene = viewModel::regenerateScene,
                                         onCopySinglePrompt = { shot ->

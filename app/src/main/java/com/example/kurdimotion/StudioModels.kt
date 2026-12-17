@@ -58,13 +58,17 @@ enum class DurationPreset(
 enum class AspectRatioPreset(
     val label: String,
     val ratio: Float,
+    val veoApiRatio: String,
     @StringRes val labelKuRes: Int
 ) {
-    RATIO_16_9(label = "16:9", ratio = 16f / 9f, labelKuRes = R.string.ratio_16_9_ku),
-    RATIO_9_16(label = "9:16", ratio = 9f / 16f, labelKuRes = R.string.ratio_9_16_ku),
-    RATIO_4_5(label = "4:5", ratio = 4f / 5f, labelKuRes = R.string.ratio_4_5_ku),
-    RATIO_1_1(label = "1:1", ratio = 1f, labelKuRes = R.string.ratio_1_1_ku),
-    RATIO_4_3(label = "4:3", ratio = 4f / 3f, labelKuRes = R.string.ratio_4_3_ku)
+    RATIO_16_9(label = "16:9", ratio = 16f / 9f, veoApiRatio = "16:9", labelKuRes = R.string.ratio_16_9_ku),
+    RATIO_9_16(label = "9:16", ratio = 9f / 16f, veoApiRatio = "9:16", labelKuRes = R.string.ratio_9_16_ku),
+    RATIO_4_5(label = "4:5", ratio = 4f / 5f, veoApiRatio = "9:16", labelKuRes = R.string.ratio_4_5_ku),
+    RATIO_1_1(label = "1:1", ratio = 1f, veoApiRatio = "16:9", labelKuRes = R.string.ratio_1_1_ku),
+    RATIO_4_3(label = "4:3", ratio = 4f / 3f, veoApiRatio = "16:9", labelKuRes = R.string.ratio_4_3_ku);
+
+    val requiresRatioMapping: Boolean
+        get() = label != veoApiRatio
 }
 
 enum class VeoModel(
@@ -114,12 +118,37 @@ enum class BannerTone {
     ERROR
 }
 
+enum class BannerRetryAction {
+    NONE,
+    GENERATE_PLAN,
+    RENDER_VIDEOS
+}
+
 data class StatusBanner(
     val id: Long,
     val tone: BannerTone,
     val message: String,
-    val showRetry: Boolean = false
-)
+    val retryAction: BannerRetryAction = BannerRetryAction.NONE
+) {
+    val showRetry: Boolean
+        get() = retryAction != BannerRetryAction.NONE
+}
+
+sealed interface ShotVideoState {
+    data object Idle : ShotVideoState
+    data object Queued : ShotVideoState
+    data object Submitting : ShotVideoState
+    data class Polling(val elapsedSec: Int, val attempt: Int) : ShotVideoState
+    data object Downloading : ShotVideoState
+    data class Ready(val filePath: String, val fileSizeBytes: Long) : ShotVideoState
+    data class Failed(val message: String) : ShotVideoState
+
+    val isInProgress: Boolean
+        get() = this is Queued || this is Submitting || this is Polling || this is Downloading
+
+    val isActiveRequest: Boolean
+        get() = this is Submitting || this is Polling || this is Downloading
+}
 
 data class SceneShot(
     val sceneNumber: Int,
@@ -135,10 +164,24 @@ data class SceneShot(
     val veoPrompt: String,
     val negativePrompt: String,
     val motionDirection: MotionDirection,
-    val isRegenerating: Boolean = false
+    val isRegenerating: Boolean = false,
+    val videoState: ShotVideoState = ShotVideoState.Idle
 ) {
     val durationSec: Int
         get() = (endSec - startSec).coerceAtLeast(1)
+
+    /**
+     * Veo 3.1 natively supports 4, 6, or 8 second clip durations.
+     */
+    val veoDurationSeconds: Int
+        get() = when {
+            durationSec <= 5 -> 4
+            durationSec <= 7 -> 6
+            else -> 8
+        }
+
+    val localVideoPath: String?
+        get() = (videoState as? ShotVideoState.Ready)?.filePath
 }
 
 data class ScenePlan(
@@ -160,6 +203,9 @@ data class ScenePlan(
 ) {
     val totalDurationSec: Int
         get() = shots.lastOrNull()?.endSec?.coerceAtLeast(1) ?: duration.seconds
+
+    val renderedVideoCount: Int
+        get() = shots.count { it.videoState is ShotVideoState.Ready }
 }
 
 data class StudioUiState(
@@ -175,11 +221,16 @@ data class StudioUiState(
     val isGenerating: Boolean = false,
     val generationStatusMessage: String = "",
     val isEnhancingPrompt: Boolean = false,
+    val isRenderingVideos: Boolean = false,
+    val videoRenderStatusMessage: String = "",
     val scenePlan: ScenePlan? = null,
     val banner: StatusBanner? = null,
     val selectedSceneIndex: Int = 0,
     val isPlaying: Boolean = false,
+    val isMuted: Boolean = false,
     val playbackPositionSec: Float = 0f,
+    val seekRequestToken: Long = 0L,
+    val seekTargetMs: Long = 0L,
     val playbackSpeed: Float = 1f,
     val isLooping: Boolean = true,
     val showSafeGuides: Boolean = true,
@@ -206,4 +257,12 @@ fun formatSpeedLabel(speed: Float): String {
     } else {
         speed.toString()
     }
+}
+
+fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return "%.0f KB".format(java.util.Locale.US, kb)
+    val mb = kb / 1024.0
+    return "%.1f MB".format(java.util.Locale.US, mb)
 }

@@ -1,6 +1,9 @@
 package com.example.kurdimotion
 
+import android.graphics.Matrix
 import android.net.Uri
+import android.view.TextureView
+import android.view.View
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -12,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +27,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.GridOff
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Pause
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,7 +49,16 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -63,10 +78,23 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.example.R
+import java.io.File
+import kotlinx.coroutines.delay
 
 @Composable
 fun AnimaticMonitorCard(
@@ -76,9 +104,12 @@ fun AnimaticMonitorCard(
     frameUri: Uri?,
     playbackPositionSec: Float,
     isPlaying: Boolean,
+    isMuted: Boolean,
     isLooping: Boolean,
     playbackSpeed: Float,
     showSafeGuides: Boolean,
+    seekRequestToken: Long,
+    seekTargetMs: Long,
     onTogglePlayPause: () -> Unit,
     onPreviousScene: () -> Unit,
     onNextScene: () -> Unit,
@@ -88,8 +119,156 @@ fun AnimaticMonitorCard(
     onToggleLoop: () -> Unit,
     onCycleSpeed: () -> Unit,
     onToggleSafeGuides: () -> Unit,
+    onToggleMute: () -> Unit,
+    onClipEnded: () -> Unit,
+    onVideoPositionTick: (Float) -> Unit,
+    onVideoPlaybackError: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val activeVideoPath = remember(activeShot?.localVideoPath) {
+        activeShot?.localVideoPath?.takeIf { File(it).exists() }
+    }
+    val hasRealVideo = activeVideoPath != null
+    val isActiveShotRendering = activeShot?.videoState?.isActiveRequest == true
+
+    val exoPlayer = remember(context) {
+        ExoPlayer.Builder(context.applicationContext).build()
+    }
+
+    var videoWidth by remember { mutableIntStateOf(0) }
+    var videoHeight by remember { mutableIntStateOf(0) }
+    var videoPixelRatio by remember { mutableFloatStateOf(1f) }
+    var loadedPath by remember { mutableStateOf<String?>(null) }
+    var handledSeekToken by remember { mutableLongStateOf(0L) }
+
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
+    val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val latestOnClipEnded by rememberUpdatedState(onClipEnded)
+    val latestOnVideoPositionTick by rememberUpdatedState(onVideoPositionTick)
+    val latestOnVideoPlaybackError by rememberUpdatedState(onVideoPlaybackError)
+    val latestActiveShot by rememberUpdatedState(activeShot)
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                videoWidth = videoSize.width
+                videoHeight = videoSize.height
+                videoPixelRatio = videoSize.pixelWidthHeightRatio
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED &&
+                    latestIsPlaying &&
+                    exoPlayer.mediaItemCount > 0
+                ) {
+                    latestOnClipEnded()
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val detail = error.errorCodeName.ifBlank { error.localizedMessage }
+                latestOnVideoPlaybackError(detail)
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                exoPlayer.pause()
+                if (latestIsPlaying) {
+                    latestOnTogglePlayPause()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(activeVideoPath, seekRequestToken) {
+        if (activeVideoPath == null) {
+            if (loadedPath != null || exoPlayer.mediaItemCount > 0) {
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                loadedPath = null
+                videoWidth = 0
+                videoHeight = 0
+                videoPixelRatio = 1f
+            }
+            handledSeekToken = seekRequestToken
+        } else if (loadedPath != activeVideoPath) {
+            val file = File(activeVideoPath)
+            val initialPosMs = if (seekRequestToken != handledSeekToken) {
+                seekTargetMs.coerceAtLeast(0L)
+            } else {
+                val shot = latestActiveShot
+                if (shot != null) {
+                    ((playbackPositionSec - shot.startSec) * 1000f).toLong().coerceAtLeast(0L)
+                } else {
+                    0L
+                }
+            }
+            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), initialPosMs)
+            exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+            exoPlayer.volume = if (isMuted) 0f else 1f
+            exoPlayer.playWhenReady = isPlaying
+            exoPlayer.prepare()
+            loadedPath = activeVideoPath
+            handledSeekToken = seekRequestToken
+        } else if (seekRequestToken != handledSeekToken) {
+            val durationMs = exoPlayer.duration
+            val safeTargetMs = if (durationMs > 0L) {
+                seekTargetMs.coerceIn(0L, (durationMs - 10L).coerceAtLeast(0L))
+            } else {
+                seekTargetMs.coerceAtLeast(0L)
+            }
+            exoPlayer.seekTo(safeTargetMs)
+            if (exoPlayer.playbackState == Player.STATE_ENDED && isPlaying) {
+                exoPlayer.playWhenReady = true
+            }
+            handledSeekToken = seekRequestToken
+        }
+    }
+
+    LaunchedEffect(isPlaying, hasRealVideo) {
+        if (hasRealVideo) {
+            exoPlayer.playWhenReady = isPlaying
+        } else {
+            exoPlayer.playWhenReady = false
+        }
+    }
+
+    LaunchedEffect(playbackSpeed) {
+        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+    }
+
+    LaunchedEffect(isMuted) {
+        exoPlayer.volume = if (isMuted) 0f else 1f
+    }
+
+    LaunchedEffect(isPlaying, activeVideoPath) {
+        if (isPlaying && activeVideoPath != null) {
+            while (true) {
+                val shot = latestActiveShot
+                if (shot != null && loadedPath == activeVideoPath) {
+                    val posSec = shot.startSec + (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000f)
+                    latestOnVideoPositionTick(posSec)
+                }
+                delay(50L)
+            }
+        }
+    }
+
     val totalSec = plan.totalDurationSec.toFloat().coerceAtLeast(1f)
     val shotProgress = if (activeShot != null) {
         ((playbackPositionSec - activeShot.startSec) / activeShot.durationSec.toFloat()).coerceIn(0f, 1f)
@@ -131,7 +310,36 @@ fun AnimaticMonitorCard(
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
-                    if (frameUri != null && activeShot != null) {
+                    if (hasRealVideo) {
+                        val sizeState by rememberUpdatedState(Triple(videoWidth, videoHeight, videoPixelRatio))
+                        AndroidView(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("veo_video_surface"),
+                            factory = { ctx ->
+                                TextureView(ctx).apply {
+                                    isOpaque = false
+                                    keepScreenOn = isPlaying
+                                    addOnLayoutChangeListener(
+                                        View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                                            val tv = view as TextureView
+                                            val (w, h, pr) = sizeState
+                                            applyCenterCropTransform(tv, w, h, pr)
+                                        }
+                                    )
+                                    exoPlayer.setVideoTextureView(this)
+                                }
+                            },
+                            update = { tv ->
+                                tv.keepScreenOn = isPlaying
+                                applyCenterCropTransform(tv, videoWidth, videoHeight, videoPixelRatio)
+                            },
+                            onRelease = { tv ->
+                                tv.keepScreenOn = false
+                                exoPlayer.clearVideoTextureView(tv)
+                            }
+                        )
+                    } else if (frameUri != null && activeShot != null) {
                         val (scale, tx, ty) = computeMotionTransform(
                             direction = activeShot.motionDirection,
                             progress = shotProgress
@@ -149,7 +357,6 @@ fun AnimaticMonitorCard(
                                     translationY = ty * size.height
                                 }
                         )
-                        // Subtle per-scene cel lighting tint for visual distinction between shots
                         val tintHex = plan.paletteHex.getOrNull(selectedSceneIndex % plan.paletteHex.size)
                         val tintColor = tintHex?.let {
                             parseHexColorOrFallback(it, Color.Transparent)
@@ -172,6 +379,33 @@ fun AnimaticMonitorCard(
                     if (showSafeGuides) {
                         SafeAreaReticleOverlay(modifier = Modifier.fillMaxSize())
                     }
+
+                    if (isActiveShotRendering && activeShot != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(34.dp),
+                                    strokeWidth = 3.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = shotVideoStateLabel(activeShot.videoState),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Top monitor HUD overlays
@@ -192,25 +426,39 @@ fun AnimaticMonitorCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
+                            val dotColor = when {
+                                isActiveShotRendering -> MaterialTheme.colorScheme.primary
+                                isPlaying -> MaterialTheme.colorScheme.secondary
+                                hasRealVideo -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val badgeText = when {
+                                isActiveShotRendering -> stringResource(R.string.monitor_badge_rendering)
+                                hasRealVideo -> stringResource(R.string.monitor_badge_veo_video)
+                                frameUri != null -> stringResource(R.string.monitor_badge_animatic)
+                                else -> stringResource(R.string.monitor_badge_slate)
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        if (isPlaying) MaterialTheme.colorScheme.secondary
-                                        else MaterialTheme.colorScheme.tertiary
-                                    )
+                                    .background(dotColor)
                             )
                             Text(
-                                text = stringResource(
-                                    if (frameUri != null) R.string.monitor_badge_animatic
-                                    else R.string.monitor_badge_slate
-                                ),
+                                text = badgeText,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = if (hasRealVideo && !isActiveShotRendering) {
+                                        FontFamily.Monospace
+                                    } else {
+                                        FontFamily.SansSerif
+                                    },
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = if (hasRealVideo && !isActiveShotRendering) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                             )
                         }
                     }
@@ -316,9 +564,14 @@ fun AnimaticMonitorCard(
                         )
                         plan.shots.forEachIndexed { idx, shot ->
                             val isActive = idx == selectedSceneIndex
+                            val isReady = shot.videoState is ShotVideoState.Ready
                             val baseColor = segmentColors[idx % segmentColors.size]
                             val fill by animateColorAsState(
-                                targetValue = if (isActive) baseColor else baseColor.copy(alpha = 0.30f),
+                                targetValue = when {
+                                    isActive -> baseColor
+                                    isReady -> baseColor.copy(alpha = 0.68f)
+                                    else -> baseColor.copy(alpha = 0.28f)
+                                },
                                 animationSpec = tween(160),
                                 label = "seg_color_$idx"
                             )
@@ -334,8 +587,18 @@ fun AnimaticMonitorCard(
                                         .fillMaxWidth()
                                         .height(if (isActive) 14.dp else 10.dp)
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(fill)
-                                )
+                                        .background(fill),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isReady) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(if (isActive) 5.dp else 4.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.onPrimary)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -439,7 +702,7 @@ fun AnimaticMonitorCard(
                     }
                 }
 
-                // Secondary utility controls row (speed, safe guides, target Veo model)
+                // Secondary utility controls row (speed, mute, safe guides, target Veo model)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -475,6 +738,25 @@ fun AnimaticMonitorCard(
                                     )
                                 }
                             }
+                        }
+
+                        IconButton(
+                            onClick = onToggleMute,
+                            modifier = Modifier.testTag("toggle_mute_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) {
+                                    Icons.AutoMirrored.Rounded.VolumeOff
+                                } else {
+                                    Icons.AutoMirrored.Rounded.VolumeUp
+                                },
+                                contentDescription = stringResource(R.string.cd_toggle_mute),
+                                tint = if (isMuted) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
                         }
 
                         IconButton(
@@ -517,6 +799,35 @@ fun AnimaticMonitorCard(
             }
         }
     }
+}
+
+private fun applyCenterCropTransform(
+    textureView: TextureView,
+    videoWidth: Int,
+    videoHeight: Int,
+    pixelWidthHeightRatio: Float
+) {
+    val viewWidth = textureView.width.toFloat()
+    val viewHeight = textureView.height.toFloat()
+    if (viewWidth <= 0f || viewHeight <= 0f || videoWidth <= 0 || videoHeight <= 0) {
+        return
+    }
+    val adjustedVideoWidth = videoWidth * pixelWidthHeightRatio.coerceAtLeast(0.01f)
+    val videoAspect = adjustedVideoWidth / videoHeight.toFloat()
+    val viewAspect = viewWidth / viewHeight
+    val scaleX: Float
+    val scaleY: Float
+    if (videoAspect > viewAspect) {
+        scaleX = videoAspect / viewAspect
+        scaleY = 1f
+    } else {
+        scaleX = 1f
+        scaleY = viewAspect / videoAspect
+    }
+    val matrix = Matrix().apply {
+        setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
+    }
+    textureView.setTransform(matrix)
 }
 
 private fun computeMotionTransform(
@@ -568,7 +879,6 @@ private fun AnimatedStoryboardSlate(
         val cy = size.height * (0.48f + ty * 2.2f)
         val baseRadius = size.minDimension * 0.28f * scale
 
-        // Stylized multi-plane 2D storyboard parallax rings & horizon line
         drawCircle(
             color = c1.copy(alpha = 0.28f),
             radius = baseRadius * 1.45f,
@@ -592,7 +902,6 @@ private fun AnimatedStoryboardSlate(
             end = Offset(size.width, horizonY),
             strokeWidth = 1.4.dp.toPx()
         )
-        // Motion direction vector arrow in center
         val arrowLen = 28.dp.toPx()
         val endOffset = when (direction) {
             MotionDirection.PAN_LEFT -> Offset(cx - arrowLen, cy)
@@ -619,12 +928,10 @@ private fun SafeAreaReticleOverlay(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        // Rule-of-thirds lines
         drawLine(lineColor, Offset(w / 3f, 0f), Offset(w / 3f, h), 1.dp.toPx())
         drawLine(lineColor, Offset(2f * w / 3f, 0f), Offset(2f * w / 3f, h), 1.dp.toPx())
         drawLine(lineColor, Offset(0f, h / 3f), Offset(w, h / 3f), 1.dp.toPx())
         drawLine(lineColor, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), 1.dp.toPx())
-        // Action-safe 90% inner frame
         val mx = w * 0.05f
         val my = h * 0.05f
         drawRect(
